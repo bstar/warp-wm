@@ -1,0 +1,18 @@
+[package]
+name = "warpwm"
+version = "0.1.0"
+edition = "2021"
+description = "An OS/2 Warp 4 look-and-feel window manager for X11, meant to run nested"
+license = "MIT"
+
+[dependencies]
+x11rb = { version = "0.13", features = ["xfixes"] }
+libc = "0.2"
+zbus = "5"
+png = "0.17"
+serde_json = "1"
+# Outlines and emoji pictures from system fonts, for text the bitmap fonts lack.
+ttf-parser = "0.25"
+
+[profile.release]
+opt-level = 2
