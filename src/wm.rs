@@ -64,6 +64,8 @@ const CORNER: i32 = BY + TH;
 const MINI: i32 = 20;
 /// Height of the WarpCenter.
 const WC_H: i32 = 26;
+/// Width of a WarpCenter icon button.
+const WC_BTN: i32 = WC_H + 1;
 /// The cell of an object on the desktop: its icon over two lines of title.
 const CELL_W: i32 = 104;
 const CELL_H: i32 = ICON + 48;
@@ -535,6 +537,25 @@ fn button_face(img: &mut Image, x: i32, y: i32, w: i32, h: i32, down: bool) {
         img.hline(x + 1, y + h - 2, w - 2, SHADOW);
         img.vline(x + w - 2, y + 1, h - 2, SHADOW);
     }
+}
+
+/// A WarpCenter button from below the bar's top row of grey to its bottom
+/// edge: one pixel of white above and left, one of black below and right,
+/// the black bottoms of the buttons making the bar's bottom edge. Sunk
+/// when pressed, or for a tray object that has a window open.
+fn wc_button(img: &mut Image, x: i32, w: i32, sunk: bool) {
+    let (y, h) = (1, WC_H - 1);
+    let (lit, dark) = if sunk { (BLACK, WHITE) } else { (WHITE, BLACK) };
+    img.hline(x, y, w, lit);
+    img.vline(x, y, h, lit);
+    img.hline(x, y + h - 1, w, dark);
+    img.vline(x + w - 1, y, h, dark);
+}
+
+/// Where an icon `h` high goes in a WarpCenter button: Warp 4 leaves the
+/// odd spare pixel above it.
+fn wc_icon_y(h: i32) -> i32 {
+    2 + (WC_H - 3 - h + 1) / 2
 }
 
 /// The sizing border of a `w` by `h` frame whose corner is at (`ox`, `oy`)
@@ -1843,21 +1864,24 @@ impl Wm {
             Some(logo) if logo.h <= WC_H - 4 => logo.w + 10,
             _ => self.bold.width("OS/2 Warp") + 16,
         };
-        let mut out = vec![(0, warp_w, WcItem::Warp)];
-        let mut x = warp_w;
+        // As in Warp 4: a grey pixel above and left of everything, the
+        // buttons of a group side by side, one grey pixel between groups.
+        let mut out = vec![(1, warp_w, WcItem::Warp)];
+        let mut x = 1 + warp_w + 1;
         for it in [WcItem::Windows, WcItem::ShutDown] {
-            out.push((x, WC_H, it));
-            x += WC_H;
+            out.push((x, WC_BTN, it));
+            x += WC_BTN;
         }
-        x += 8;
+        x += 1;
+        let clock_x = self.sw - 1 - clock_w;
         for k in 0..self.cfg.tray.len() {
-            if x + WC_H > self.sw - clock_w - 8 {
+            if x + WC_BTN > clock_x - 1 {
                 break;
             }
-            out.push((x, WC_H, WcItem::Tray(k)));
-            x += WC_H;
+            out.push((x, WC_BTN, WcItem::Tray(k)));
+            x += WC_BTN;
         }
-        out.push((self.sw - clock_w, clock_w, WcItem::Clock));
+        out.push((clock_x, clock_w, WcItem::Clock));
         out
     }
 
@@ -1872,32 +1896,26 @@ impl Wm {
         let Some(wc) = &self.wc else { return Ok(()) };
         let (win, pressed, clock) = (wc.win, wc.pressed, wc.clock.clone());
         let mut img = Image::new(self.sw, WC_H, GREY);
-        img.hline(0, 0, self.sw, WHITE);
-        img.hline(0, WC_H - 1, self.sw, BLACK);
-        img.hline(0, WC_H - 2, self.sw, SHADOW);
         for (x, w, it) in self.wc_layout() {
             let down = pressed == Some(it);
             let d = i32::from(down);
+            let sunk = down || matches!(it, WcItem::Tray(k) if self.in_use(ObjRef::Tray(k)));
+            wc_button(&mut img, x, w, sunk);
             match it {
                 WcItem::Clock => {
-                    img.bevel(x + 2, 3, w - 4, WC_H - 7, SHADOW, WHITE);
                     let tw = self.regular.width(&clock);
-                    img.text(&self.regular, x + (w - tw) / 2, Self::baseline(&self.regular, 0, WC_H - 1), &clock, BLACK);
+                    img.text(&self.regular, x + (w - tw) / 2, Self::baseline(&self.regular, 1, WC_H - 1), &clock, BLACK);
                 }
-                WcItem::Warp => {
-                    button_face(&mut img, x, 1, w, WC_H - 3, down);
-                    match self.assets.get("warpcenter") {
-                        Some(logo) if logo.h <= WC_H - 4 => img.blit(&logo, x + 5 + d, (WC_H - 2 - logo.h) / 2 + d),
-                        _ => {
-                            let y = Self::baseline(&self.bold, d, WC_H - 1);
-                            img.text(&self.bold, x + 8 + d, y, "OS/2 Warp", TITLE_ACTIVE);
-                        }
+                WcItem::Warp => match self.assets.get("warpcenter") {
+                    Some(logo) if logo.h <= WC_H - 4 => img.blit(&logo, x + 5 + d, wc_icon_y(logo.h) + d),
+                    _ => {
+                        let y = Self::baseline(&self.bold, 1 + d, WC_H - 1);
+                        img.text(&self.bold, x + 8 + d, y, "OS/2 Warp", TITLE_ACTIVE);
                     }
-                }
+                },
                 WcItem::Windows | WcItem::ShutDown => {
-                    button_face(&mut img, x, 1, w, WC_H - 3, down);
                     let name = if it == WcItem::Windows { "warpcenter-windows" } else { "warpcenter-shutdown" };
-                    let (cx, cy) = (x + (w - MINI) / 2 + d, (WC_H - 2 - MINI) / 2 + d);
+                    let (cx, cy) = (x + (w - MINI) / 2 + d, wc_icon_y(MINI) + d);
                     if let Some(icon) = self.assets.get(name).map(|i| fit(&i, MINI)) {
                         img.blit(&icon, cx + (MINI - icon.w) / 2, cy + (MINI - icon.h) / 2);
                     } else if it == WcItem::Windows {
@@ -1916,13 +1934,9 @@ impl Wm {
                     }
                 }
                 WcItem::Tray(k) => {
-                    let used = self.in_use(ObjRef::Tray(k));
-                    if down || used {
-                        img.bevel(x + 1, 2, w - 2, WC_H - 5, SHADOW, WHITE);
-                    }
                     let name = self.cfg.tray[k].icon.clone();
                     let icon = self.assets.mini(&name).unwrap_or_else(|| fit(&self.plain_icon(), MINI));
-                    img.blit(&icon, x + (w - icon.w) / 2 + d, (WC_H - 2 - icon.h) / 2 + d);
+                    img.blit(&icon, x + (w - icon.w) / 2 + d, wc_icon_y(icon.h) + d);
                 }
             }
         }
