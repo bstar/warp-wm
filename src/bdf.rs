@@ -1,8 +1,10 @@
-//! Bitmap fonts, so text is unantialiased, as on an OS/2 display.
+//! The fonts text is drawn with.
 //!
-//! Two sources: the original WarpSans screen fonts, when `warpwm import` has
-//! written them out as BDF, and otherwise the Adobe Helvetica 75dpi BDF
-//! bitmaps built in (see fonts/COPYING).
+//! Bitmap fonts, unantialiased as on an OS/2 display: the original WarpSans
+//! screen fonts, when `warpwm import` has written them out as BDF, and
+//! otherwise the Adobe Helvetica 75dpi BDF bitmaps built in (see
+//! fonts/COPYING). Or, with `smooth_fonts`, an outline font drawn
+//! antialiased.
 
 use std::collections::HashMap;
 
@@ -16,6 +18,16 @@ pub struct Glyph {
     pub rows: Vec<u32>,
     /// Instead of rows, for an emoji: its pixels, ARGB.
     pub colour: Option<Vec<u32>>,
+    /// Instead of rows, for an antialiased glyph: how much of each pixel
+    /// it covers, 0 to 255.
+    pub cover: Option<Vec<u8>>,
+}
+
+/// An outline font and the glyphs drawn from it so far.
+struct Outline {
+    face: &'static ttf_parser::Face<'static>,
+    em: f32,
+    drawn: std::sync::Mutex<HashMap<char, Option<&'static Glyph>>>,
 }
 
 pub struct Font {
@@ -23,7 +35,10 @@ pub struct Font {
     /// Pixels above and below the baseline.
     pub ascent: i32,
     pub descent: i32,
+    outline: Option<Outline>,
 }
+
+static BLANK: Glyph = Glyph { w: 0, h: 0, xoff: 0, yoff: 0, advance: 4, rows: Vec::new(), colour: None, cover: None };
 
 impl Font {
     /// The original OS/2 font `face` at `size` points, if `warpwm import`
@@ -34,6 +49,20 @@ impl Font {
             Ok(src) if src.contains("STARTCHAR") => Font::parse(&src),
             _ => Font::parse(fallback),
         }
+    }
+
+    /// The outline font in `file` (TrueType or OpenType) with an em of `em`
+    /// pixels, drawn antialiased.
+    pub fn outline(file: &std::path::Path, em: f32) -> Option<Font> {
+        let data: &'static [u8] = Box::leak(std::fs::read(file).ok()?.into_boxed_slice());
+        let face: &'static ttf_parser::Face<'static> = Box::leak(Box::new(ttf_parser::Face::parse(data, 0).ok()?));
+        let scale = em / face.units_per_em() as f32;
+        Some(Font {
+            glyphs: HashMap::new(),
+            ascent: (face.ascender() as f32 * scale).round() as i32,
+            descent: (-face.descender() as f32 * scale).round() as i32,
+            outline: Some(Outline { face, em, drawn: Default::default() }),
+        })
     }
 
     pub fn parse(src: &str) -> Font {
@@ -71,6 +100,7 @@ impl Font {
                                 advance: adv,
                                 rows: std::mem::take(&mut rows),
                                 colour: None,
+                                cover: None,
                             },
                         );
                     }
@@ -88,7 +118,7 @@ impl Font {
             ascent = glyphs.values().map(|g| g.yoff + g.h).max().unwrap_or(10);
             descent = glyphs.values().map(|g| -g.yoff).max().unwrap_or(3).max(0);
         }
-        Font { glyphs, ascent, descent }
+        Font { glyphs, ascent, descent, outline: None }
     }
 
     /// Height of a line of text.
@@ -97,6 +127,20 @@ impl Font {
     }
 
     pub fn glyph(&self, c: char) -> &Glyph {
+        if let Some(o) = &self.outline {
+            let mut drawn = o.drawn.lock().unwrap_or_else(|e| e.into_inner());
+            let g = *drawn.entry(c).or_insert_with(|| {
+                let id = o.face.glyph_index(c)?;
+                crate::glyphs::draw(o.face, id, o.em, true).map(|g| &*Box::leak(Box::new(g)))
+            });
+            drop(drawn);
+            // What the font lacks comes from the system's fonts.
+            return match g.or_else(|| crate::glyphs::glyph(c)) {
+                Some(g) => g,
+                None if c == '?' => &BLANK,
+                None => self.glyph('?'),
+            };
+        }
         self.glyphs
             .get(&(c as u32))
             .or_else(|| if (c as u32) < 0x100 { None } else { crate::glyphs::glyph(c) })

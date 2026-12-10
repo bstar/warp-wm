@@ -64,7 +64,7 @@ const MINI: i32 = 20;
 const WC_H: i32 = 26;
 /// The cell of an object on the desktop: its icon over two lines of title.
 const CELL_W: i32 = 104;
-const CELL_H: i32 = ICON + 40;
+const CELL_H: i32 = ICON + 48;
 const DOUBLE_CLICK_MS: u32 = 400;
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(20);
 const LIST_W: i32 = 300;
@@ -494,6 +494,20 @@ fn spawn(cmd: &str) {
 }
 
 /// The date and time the WarpCenter shows.
+/// The bold and the regular font: the outlines when `smooth_fonts` asks for
+/// them and they are there, else the screen fonts.
+fn fonts(cfg: &Config) -> (Font, Font) {
+    let dir = config::data_dir().join("fonts");
+    let smooth = |name: &str| cfg.smooth_fonts.then(|| Font::outline(&dir.join(name), cfg.font_size)).flatten();
+    if cfg.smooth_fonts && !dir.join("WorkplaceSans.ttf").exists() {
+        eprintln!("warpwm: smooth_fonts is set but {} is missing", dir.join("WorkplaceSans.ttf").display());
+    }
+    (
+        smooth("WorkplaceSans-Bold.ttf").unwrap_or_else(|| Font::load("WarpSans-Bold", 9, include_str!("../fonts/helvB12.bdf"))),
+        smooth("WorkplaceSans.ttf").unwrap_or_else(|| Font::load("WarpSans", 9, include_str!("../fonts/helvR12.bdf"))),
+    )
+}
+
 fn clock_text() -> String {
     let mut buf = [0u8; 64];
     // SAFETY: plain libc calls on local buffers.
@@ -615,6 +629,7 @@ impl Wm {
         if cfg.hide_portal {
             crate::busproxy::start();
         }
+        let (bold, regular) = fonts(&cfg);
         let mut wm = Wm {
             conn,
             root,
@@ -626,8 +641,8 @@ impl Wm {
             xor_gc,
             cfg,
             assets,
-            bold: Font::load("WarpSans-Bold", 9, include_str!("../fonts/helvB12.bdf")),
-            regular: Font::load("WarpSans", 9, include_str!("../fonts/helvR12.bdf")),
+            bold,
+            regular,
             arrow,
             sizers,
             clients: Vec::new(),

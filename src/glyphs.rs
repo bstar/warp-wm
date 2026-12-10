@@ -45,17 +45,24 @@ fn find(cache: &mut Cache, c: char) -> Option<Glyph> {
     if let Some(picture) = face.glyph_raster_image(id, u16::MAX).filter(|p| p.format == RasterImageFormat::PNG) {
         return emoji(picture.data);
     }
-    let scale = EM / face.units_per_em() as f32;
+    draw(face, id, EM, false)
+}
+
+/// Glyph `id` of `face` at an em of `em` pixels: antialiased when `smooth`,
+/// else as a bitmap.
+pub fn draw(face: &Face, id: ttf_parser::GlyphId, em: f32, smooth: bool) -> Option<Glyph> {
+    let scale = em / face.units_per_em() as f32;
     let advance = (face.glyph_hor_advance(id)? as f32 * scale).round() as i32;
     let mut pen = Pen { scale, at: (0.0, 0.0), start: (0.0, 0.0), lines: Vec::new() };
     let Some(bounds) = face.outline_glyph(id, &mut pen) else {
         // A space of some kind.
-        return Some(Glyph { w: 0, h: 0, xoff: 0, yoff: 0, advance, rows: Vec::new(), colour: None });
+        return Some(Glyph { w: 0, h: 0, xoff: 0, yoff: 0, advance, rows: Vec::new(), colour: None, cover: None });
     };
     let x0 = (bounds.x_min as f32 * scale).floor() as i32;
     let y0 = (bounds.y_min as f32 * scale).floor() as i32;
-    let w = ((bounds.x_max as f32 * scale).ceil() as i32 - x0).clamp(1, 32);
-    let h = ((bounds.y_max as f32 * scale).ceil() as i32 - y0).clamp(1, 32);
+    let most = if smooth { 96 } else { 32 };
+    let w = ((bounds.x_max as f32 * scale).ceil() as i32 - x0).clamp(1, most);
+    let h = ((bounds.y_max as f32 * scale).ceil() as i32 - y0).clamp(1, most);
     // Sixteen samples to a pixel, on where enough of them are inside.
     let mut cover = vec![0u8; (w * h) as usize];
     let mut crossings: Vec<(f32, i32)> = Vec::new();
@@ -81,8 +88,12 @@ fn find(cache: &mut Cache, c: char) -> Option<Glyph> {
             }
         }
     }
+    if smooth {
+        let cover = cover.iter().map(|&n| (u32::from(n) * 255 / 16) as u8).collect();
+        return Some(Glyph { w, h, xoff: x0, yoff: y0, advance, rows: Vec::new(), colour: None, cover: Some(cover) });
+    }
     let rows = cover.chunks(w as usize).map(|row| row.iter().enumerate().fold(0u32, |bits, (x, &n)| bits | u32::from(n >= 6) << (31 - x))).collect();
-    Some(Glyph { w, h, xoff: x0, yoff: y0, advance: advance.max(w + x0), rows, colour: None })
+    Some(Glyph { w, h, xoff: x0, yoff: y0, advance: advance.max(w + x0), rows, colour: None, cover: None })
 }
 
 /// The outline as straight lines, in pixels, y upwards.
@@ -176,5 +187,5 @@ fn emoji(data: &[u8]) -> Option<Glyph> {
             colour.push((alpha / count.max(1)) << 24 | c(0) << 16 | c(1) << 8 | c(2));
         }
     }
-    Some(Glyph { w, h, xoff: 1, yoff: -3, advance: w + 2, rows: Vec::new(), colour: Some(colour) })
+    Some(Glyph { w, h, xoff: 1, yoff: -3, advance: w + 2, rows: Vec::new(), colour: Some(colour), cover: None })
 }

@@ -29,6 +29,10 @@ pub struct Config {
     pub command_key: CommandKey,
     /// Alt+F4, Ctrl+Esc and the other Presentation Manager keys.
     pub pm_keys: bool,
+    /// Draw text antialiased, from the outline fonts in the data directory.
+    pub smooth_fonts: bool,
+    /// The em of that text, in pixels.
+    pub font_size: f32,
     pub warpcenter: bool,
     /// Font announced to toolkit applications (GTK, Chromium) over XSETTINGS.
     pub app_font: Option<String>,
@@ -157,6 +161,9 @@ fn default_text() -> String {
          # pm_keys     = true|false  Alt+F4 close, Ctrl+Esc window list, Alt+Esc next window,\n\
          #                           Alt+F5 restore, Alt+F9 minimize, Alt+F10 maximize, Alt+F11 hide\n\
          # warpcenter  = true|false  the WarpCenter bar along the top\n\
+         # smooth_fonts = true|false antialiased text from fonts/WorkplaceSans.ttf and\n\
+         #                           fonts/WorkplaceSans-Bold.ttf in the data directory (see the README)\n\
+         # font_size   = PIXELS      the em of that text; 15 matches WarpSans\n\
          # app_font    = FAMILY SIZE menu and dialog font given to GTK and Chromium programs\n\
          # hide_portal = true|false  hide the outer desktop's portal, so file dialogs open in here\n\
          #\n\
@@ -175,6 +182,7 @@ fn default_text() -> String {
          wallpaper = dtopbgnd\n\
          command_key = alt\n\
          pm_keys = true\n\
+         smooth_fonts = false\n\
          warpcenter = true\n\n",
     );
     for (kind, icon, title, target) in default_objects() {
@@ -213,6 +221,8 @@ pub fn parse(text: &str) -> Config {
         background: 0xFF1C_3F6E,
         command_key: CommandKey::Alt,
         pm_keys: true,
+        smooth_fonts: false,
+        font_size: 15.0,
         warpcenter: true,
         app_font: None,
         hide_portal: true,
@@ -258,6 +268,8 @@ pub fn parse(text: &str) -> Config {
                 .map(|k| cfg.command_key = k)
                 .is_some(),
                 "pm_keys" => flag(v, &mut cfg.pm_keys),
+                "smooth_fonts" => flag(v, &mut cfg.smooth_fonts),
+                "font_size" => v.parse::<f32>().ok().filter(|s| (8.0..=40.0).contains(s)).map(|s| cfg.font_size = s).is_some(),
                 "warpcenter" => flag(v, &mut cfg.warpcenter),
                 "wallpaper" => {
                     cfg.wallpaper = (!v.is_empty() && v != "none").then(|| v.to_string());

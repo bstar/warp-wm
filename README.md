@@ -41,6 +41,20 @@ libraries, and writes to `$XDG_DATA_HOME/warpwm`:
 Without an import warpwm still runs, with plain stand-in icons, hand-drawn
 buttons and Helvetica.
 
+### Antialiased text
+
+The original screen fonts are bitmaps, sharp at the resolutions of the time
+and small on a modern display. `smooth_fonts = true` draws the text
+antialiased instead, from
+[Workplace Sans](https://www.altsan.org/creative/fonts/workplace/), Alex
+Taylor's outline rendition of WarpSans (SIL Open Font License). Put the two
+files from its TrueType archive in the data directory:
+
+    $XDG_DATA_HOME/warpwm/fonts/WorkplaceSans.ttf        (wpsu.ttf)
+    $XDG_DATA_HOME/warpwm/fonts/WorkplaceSans-Bold.ttf   (wpsub.ttf)
+
+`font_size` is the em in pixels; 15 matches WarpSans at 9 points.
+
 ## Run
 
     warpwm nested                 # 1024x768
@@ -112,6 +126,7 @@ described in it:
     wallpaper = dtopbgnd           # an imported background, a PNG, or none
     command_key = alt            # alt | super | none
     pm_keys = true
+    smooth_fonts = false         # antialiased text, see above
     warpcenter = true
 
     # object ICON | TITLE | WM_CLASS[,WM_CLASS...] | COMMAND
@@ -134,7 +149,7 @@ default program icon.
     src/wm.rs       window manager, desktop objects, WarpCenter, lists, menus
     src/canvas.rs   software drawing; everything is rendered client-side
     src/bdf.rs      bitmap fonts: the imported WarpSans, or the built-in Adobe
-                    Helvetica 75dpi BDFs (fonts/COPYING)
+                    Helvetica 75dpi BDFs (fonts/COPYING); outline fonts, antialiased
     src/glyphs.rs   glyphs the bitmap fonts lack, from system fonts; emoji
     src/import.rs   the importer; under src/import/ the readers for ISO 9660,
                     PACK2/FTCOMP archives, LX resources, OS/2 icons and
