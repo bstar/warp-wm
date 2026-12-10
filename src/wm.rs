@@ -40,7 +40,7 @@ x11rb::atom_manager! {
 
 // The Warp 4 colour scheme.
 /// Title bar of the active window, and its text.
-const TITLE_ACTIVE: u32 = 0xFF2B_00AA;
+const TITLE_ACTIVE: u32 = 0xFF28_00AA;
 const TITLE_ACTIVE_TEXT: u32 = WHITE;
 const TITLE_INACTIVE: u32 = SHADOW;
 const TITLE_INACTIVE_TEXT: u32 = GREY;
@@ -52,12 +52,14 @@ const MENU_HILITE: u32 = TITLE_ACTIVE;
 const ICON_TEXT_BG: u32 = TITLE_ACTIVE;
 
 // Frame metrics, in pixels.
-/// Width of the sizing border.
-const B: i32 = 4;
+/// Width of the sizing border on the left and right. The top and bottom
+/// are a pixel deeper, as in Warp 4.
+const BX: i32 = 4;
+const BY: i32 = 5;
 /// Height of the title bar, and the side of its square buttons.
 const TH: i32 = 22;
 /// How far from a corner the border sizes in both directions.
-const CORNER: i32 = B + TH;
+const CORNER: i32 = BY + TH;
 /// Side of the small icon: the system menu's, the WarpCenter's.
 const MINI: i32 = 20;
 /// Height of the WarpCenter.
@@ -130,13 +132,13 @@ impl Client {
         !(h.max.0 > 0 && h.max.1 > 0 && h.min == h.max)
     }
     fn top(&self) -> i32 {
-        if self.deco() { B + TH } else { 0 }
+        if self.deco() { BY + TH } else { 0 }
     }
     fn left(&self) -> i32 {
-        if self.deco() { B } else { 0 }
+        if self.deco() { BX } else { 0 }
     }
     fn bottom(&self) -> i32 {
-        self.left()
+        if self.deco() { BY } else { 0 }
     }
     fn fw(&self) -> i32 {
         self.w + 2 * self.left()
@@ -161,7 +163,7 @@ impl Client {
     fn button_x(&self, b: Btn) -> Option<i32> {
         let all = self.buttons();
         let k = all.iter().position(|x| *x == b)?;
-        Some(self.fw() - B - (all.len() - k) as i32 * TH)
+        Some(self.fw() - BX - (all.len() - k) as i32 * TH)
     }
     /// Which way a press at a frame position sizes the window: (0, 0) when
     /// it is not on the sizing border.
@@ -170,15 +172,15 @@ impl Client {
             return (0, 0);
         }
         let (fw, fh) = (self.fw(), self.fh());
-        if ex >= B && ex < fw - B && ey >= B && ey < fh - B {
+        if ex >= BX && ex < fw - BX && ey >= BY && ey < fh - BY {
             return (0, 0);
         }
         let dx = if ex < CORNER { -1 } else if ex >= fw - CORNER { 1 } else { 0 };
         let dy = if ey < CORNER { -1 } else if ey >= fh - CORNER { 1 } else { 0 };
-        if ey < B || ey >= fh - B {
-            (dx, if ey < B { -1 } else { 1 })
+        if ey < BY || ey >= fh - BY {
+            (dx, if ey < BY { -1 } else { 1 })
         } else {
-            (if ex < B { -1 } else { 1 }, dy)
+            (if ex < BX { -1 } else { 1 }, dy)
         }
     }
     /// Keep the frame no taller than the room there is, so the title bar
@@ -280,8 +282,8 @@ impl ListPanel {
     /// Where the rows begin, below the title bar and the search field.
     fn top(&self) -> i32 {
         match self.kind {
-            ListKind::Programs => B + TH + 8 + 24 + 8,
-            ListKind::Windows => B + TH + 8,
+            ListKind::Programs => BY + TH + 8 + 24 + 8,
+            ListKind::Windows => BY + TH + 8,
         }
     }
 }
@@ -540,10 +542,10 @@ fn button_face(img: &mut Image, x: i32, y: i32, w: i32, h: i32, down: bool) {
 /// outside in: dark, light and the face on the left and top; black, dark
 /// and the face on the right and bottom.
 fn paint_border(img: &mut Image, ox: i32, oy: i32, w: i32, h: i32) {
-    img.fill(ox, oy, w, B, GREY);
-    img.fill(ox, oy + h - B, w, B, GREY);
-    img.fill(ox, oy, B, h, GREY);
-    img.fill(ox + w - B, oy, B, h, GREY);
+    img.fill(ox, oy, w, BY, GREY);
+    img.fill(ox, oy + h - BY, w, BY, GREY);
+    img.fill(ox, oy, BX, h, GREY);
+    img.fill(ox + w - BX, oy, BX, h, GREY);
     img.hline(ox, oy, w, SHADOW);
     img.vline(ox, oy, h, SHADOW);
     img.hline(ox + 1, oy + 1, w - 2, WHITE);
@@ -1056,7 +1058,7 @@ impl Wm {
         if decorated {
             c.fit_height(self.sh - top);
             c.x = c.x.clamp(-(c.fw() - 40), (self.sw - 40).max(0));
-            c.y = c.y.clamp(top, (self.sh - B - TH).max(top));
+            c.y = c.y.clamp(top, (self.sh - BY - TH).max(top));
             // A new window opens with its bottom border on screen.
             c.y = c.y.min((self.sh - c.fh()).max(top));
         }
@@ -1251,7 +1253,7 @@ impl Wm {
     /// edges, its title bar under the WarpCenter.
     fn max_geometry(&self) -> (i32, i32, i32, i32) {
         let top = self.work_top();
-        (-B, top - B, self.sw, self.sh - top - TH)
+        (-BX, top - BY, self.sw, self.sh - top - TH)
     }
 
     fn set_maximized(&mut self, win: Window, on: bool) -> Res<()> {
@@ -1505,15 +1507,15 @@ impl Wm {
         let (title, icon, buttons, restore, pressed) = (c.title.clone(), c.icon.clone(), c.buttons(), c.maximized, c.pressed);
         let mut img = Image::new(fw, top, GREY);
         paint_border(&mut img, 0, 0, fw, fh);
-        self.paint_title(&mut img, B, B, fw - 2 * B, &title, active, Some(&icon), buttons, restore, pressed);
+        self.paint_title(&mut img, BX, BY, fw - 2 * BX, &title, active, Some(&icon), buttons, restore, pressed);
         self.put(frame, &img, 0, 0)?;
-        let mut img = Image::new(fw, B, GREY);
-        paint_border(&mut img, 0, B - fh, fw, fh);
-        self.put(frame, &img, 0, fh - B)?;
-        let side = fh - top - B;
+        let mut img = Image::new(fw, BY, GREY);
+        paint_border(&mut img, 0, BY - fh, fw, fh);
+        self.put(frame, &img, 0, fh - BY)?;
+        let side = fh - top - BY;
         if side > 0 {
-            for x in [0, fw - B] {
-                let mut img = Image::new(B, side, GREY);
+            for x in [0, fw - BX] {
+                let mut img = Image::new(BX, side, GREY);
                 paint_border(&mut img, -x, -top, fw, fh);
                 self.put(frame, &img, x, top)?;
             }
@@ -1525,7 +1527,7 @@ impl Wm {
     fn paint_own_frame(&mut self, img: &mut Image, title: &str) {
         let (w, h) = (img.w, img.h);
         paint_border(img, 0, 0, w, h);
-        self.paint_title(img, B, B, w - 2 * B, title, true, None, &[], false, None);
+        self.paint_title(img, BX, BY, w - 2 * BX, title, true, None, &[], false, None);
     }
 
     // ---- icons ----------------------------------------------------------
@@ -1976,12 +1978,12 @@ impl Wm {
             scroll: 0,
             icons: HashMap::new(),
         };
-        let room = (self.sh - top - l.top() - 8 - B) / LIST_ROW;
+        let room = (self.sh - top - l.top() - 8 - BY) / LIST_ROW;
         let rows = match kind {
             ListKind::Programs => room.clamp(3, 16),
             ListKind::Windows => n.clamp(4, room.clamp(4, 16)),
         };
-        (l.rows, l.h) = (rows as usize, l.top() + rows * LIST_ROW + 8 + B);
+        (l.rows, l.h) = (rows as usize, l.top() + rows * LIST_ROW + 8 + BY);
         let (x, y) = match kind {
             ListKind::Programs if self.wc.is_some() => (0, top),
             _ => ((self.sw - l.w) / 2, top + (self.sh - top - l.h) / 3),
@@ -2030,7 +2032,7 @@ impl Wm {
 
         if l.kind == ListKind::Programs {
             // The entry field.
-            let (fx, fy, fw, fh) = (B + 8, B + TH + 8, w - 2 * B - 16, 24);
+            let (fx, fy, fw, fh) = (BX + 8, BY + TH + 8, w - 2 * BX - 16, 24);
             img.fill(fx, fy, fw, fh, WHITE);
             img.bevel(fx, fy, fw, fh, SHADOW, WHITE);
             img.bevel(fx + 1, fy + 1, fw - 2, fh - 2, BLACK, GREY);
@@ -2051,7 +2053,7 @@ impl Wm {
         }
 
         // The list box.
-        let (lx, ly, lw) = (B + 8, l.top(), w - 2 * B - 16);
+        let (lx, ly, lw) = (BX + 8, l.top(), w - 2 * BX - 16);
         let lh = l.rows as i32 * LIST_ROW;
         img.fill(lx, ly, lw, lh, WHITE);
         img.bevel(lx - 1, ly - 1, lw + 2, lh + 2, SHADOW, WHITE);
@@ -2661,7 +2663,7 @@ impl Wm {
         }
         self.close_list()?;
         self.close_menu()?;
-        let (w, h) = (380, B + TH + 112);
+        let (w, h) = (380, BY + TH + 112);
         let win = self.make_window((self.sw - w) / 2, (self.sh - h) / 3, w, h, GREY)?;
         self.conn.map_window(win)?;
         self.panel = Some(Panel { win, w, h, pressed: None });
@@ -2671,7 +2673,7 @@ impl Wm {
 
     /// Where a button of the message box is: x, y, width, height.
     fn panel_button(p: &Panel, i: usize) -> (i32, i32, i32, i32) {
-        (B + 16 + i as i32 * 92, p.h - B - 40, 80, 28)
+        (BX + 16 + i as i32 * 92, p.h - BY - 40, 80, 28)
     }
 
     fn draw_panel(&mut self) -> Res<()> {
@@ -2682,8 +2684,8 @@ impl Wm {
         self.paint_own_frame(&mut img, "Shut down");
         let lines = ["Are you sure you want to close all windows", "and active programs and end this session?"];
         for (i, line) in lines.iter().enumerate() {
-            let y = B + TH + 18 + i as i32 * (self.regular.height() + 2) + self.regular.ascent;
-            img.text(&self.regular, B + 18, y, line, BLACK);
+            let y = BY + TH + 18 + i as i32 * (self.regular.height() + 2) + self.regular.ascent;
+            img.text(&self.regular, BX + 18, y, line, BLACK);
         }
         for (i, (x, y, bw, bh)) in rects.into_iter().enumerate() {
             let down = pressed == Some(i);
@@ -2744,7 +2746,7 @@ impl Wm {
     fn on_sysmenu(&self, win: Window, rx: i32, ry: i32) -> bool {
         self.idx(win).is_some_and(|i| {
             let c = &self.clients[i];
-            c.deco() && rx >= c.x + B && rx < c.x + B + TH && ry >= c.y + B && ry < c.y + B + TH
+            c.deco() && rx >= c.x + BX && rx < c.x + BX + TH && ry >= c.y + BY && ry < c.y + BY + TH
         })
     }
 
@@ -2895,7 +2897,7 @@ impl Wm {
         self.select_icon(None)?;
         let i = self.idx(win).unwrap();
         let c = &self.clients[i];
-        let on_title = c.deco() && ey >= B && ey < B + TH && ex >= B && ex < c.fw() - B;
+        let on_title = c.deco() && ey >= BY && ey < BY + TH && ex >= BX && ex < c.fw() - BX;
         if e.detail == 3 {
             if !self.resize_by_key(win, u16::from(e.state), rx, ry)? && on_title {
                 let items = self.system_menu(win);
@@ -2907,9 +2909,9 @@ impl Wm {
             return Ok(());
         }
         if on_title {
-            if ex < B + TH {
+            if ex < BX + TH {
                 // The system menu, under its icon.
-                let (x, y, frame) = (c.x + B, c.y + B + TH, c.frame);
+                let (x, y, frame) = (c.x + BX, c.y + BY + TH, c.frame);
                 self.last_click = (frame, e.time);
                 let items = self.system_menu(win);
                 return self.open_menu(items, x, y, Some(win), e.time);
@@ -2952,7 +2954,7 @@ impl Wm {
                 let (sw, sh, top) = (self.sw, self.sh, self.work_top());
                 let c = &mut self.clients[i];
                 c.x = (rx - dx).clamp(-(c.fw() - 40), sw - 40);
-                c.y = (ry - dy).clamp(top - B, (sh - B - TH).max(top));
+                c.y = (ry - dy).clamp(top - BY, (sh - BY - TH).max(top));
                 self.conn.configure_window(c.frame, &ConfigureWindowAux::new().x(c.x).y(c.y))?;
             }
             Drag::Resize { win, dir, sx, sy, orig, cur, drawn } => {
@@ -2977,7 +2979,7 @@ impl Wm {
                 let Some(i) = self.idx(win) else { return Ok(()) };
                 let c = &self.clients[i];
                 let Some(bx) = c.button_x(btn) else { return Ok(()) };
-                let (bx, by) = (c.x + bx, c.y + B);
+                let (bx, by) = (c.x + bx, c.y + BY);
                 let inside = rx >= bx && rx < bx + TH && ry >= by && ry < by + TH;
                 let want = inside.then_some(btn);
                 if c.pressed != want {
@@ -3273,7 +3275,7 @@ impl Wm {
             } else if c.decorated {
                 c.fit_height(h - top);
                 c.x = c.x.clamp(-(c.fw() - 40), (w - 40).max(0));
-                c.y = c.y.clamp(top - B, (h - B - TH).max(top));
+                c.y = c.y.clamp(top - BY, (h - BY - TH).max(top));
             }
             self.apply_geometry(win)?;
         }
