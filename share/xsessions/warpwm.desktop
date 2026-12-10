@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=XSession
+Name=OS/2 Warp
+Comment=warpwm, an OS/2 Warp 4 look-alike window manager
+Exec=warpwm
+DesktopNames=warpwm
