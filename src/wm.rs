@@ -467,6 +467,15 @@ fn debug(line: impl FnOnce() -> String) {
     }
 }
 
+/// The variable that names the close box's picture to the programs run here.
+const CLOSE_ART_VAR: &str = "STAR_WM_CLOSE";
+
+/// The imported close box, as the title bars draw it, if there is one.
+fn close_art(data: &std::path::Path) -> Option<std::path::PathBuf> {
+    let png = data.join("icons").join("button-close.png");
+    png.is_file().then_some(png)
+}
+
 fn spawn(cmd: &str) {
     let mut c = Command::new("/bin/sh");
     c.arg("-c").arg(cmd).stdin(Stdio::null());
@@ -483,6 +492,13 @@ fn spawn(cmd: &str) {
     if let Some(bus) = crate::busproxy::address() {
         c.env("DBUS_SESSION_BUS_ADDRESS", bus);
     }
+    // Programs that draw close boxes of their own, as Starfold's panes do,
+    // use this window manager's, so a close looks the same everywhere. An
+    // outer desktop's is never passed on.
+    match close_art(&config::data_dir()) {
+        Some(png) => c.env(CLOSE_ART_VAR, png),
+        None => c.env_remove(CLOSE_ART_VAR),
+    };
     // Arch's chromium wrapper appends these after chromium-flags.conf, which
     // on a Wayland desktop usually forces the Wayland backend.
     let flags = std::env::var("CHROMIUM_USER_FLAGS").unwrap_or_default();
@@ -3454,4 +3470,20 @@ pub fn request_restart() -> Res<()> {
     // A round trip, so the server has acted on the request before we hang up.
     conn.get_input_focus()?.reply()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_art_is_offered_only_once_imported() {
+        let dir = std::env::temp_dir().join(format!("warpwm-close-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("icons")).unwrap();
+        assert_eq!(close_art(&dir), None);
+        std::fs::write(dir.join("icons/button-close.png"), b"png").unwrap();
+        assert_eq!(close_art(&dir), Some(dir.join("icons/button-close.png")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
