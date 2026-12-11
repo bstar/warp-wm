@@ -185,6 +185,14 @@ impl Client {
             (if ex < BX { -1 } else { 1 }, dy)
         }
     }
+    /// Size a framed window to the steps it asks for, such as a terminal's
+    /// whole character cells, so it is not left with a strip it cannot fill.
+    /// A maximized or full-screen window keeps the screen's size instead.
+    fn snap(&mut self) {
+        if self.decorated && !self.fullscreen && !self.maximized {
+            (self.w, self.h) = self.constrain(self.w, self.h);
+        }
+    }
     /// Keep the frame no taller than the room there is, so the title bar
     /// and the bottom border can both be on screen at once.
     fn fit_height(&mut self, room: i32) {
@@ -1077,6 +1085,7 @@ impl Wm {
             c.y = top + 24 + step * (TH + 4);
         }
         if decorated {
+            c.snap();
             c.fit_height(self.sh - top);
             c.x = c.x.clamp(-(c.fw() - 40), (self.sw - 40).max(0));
             c.y = c.y.clamp(top, (self.sh - BY - TH).max(top));
@@ -3159,6 +3168,9 @@ impl Wm {
             c.h = (e.height as i32).max(1);
             c.fit_height(sh - top);
         }
+        if e.value_mask.intersects(ConfigWindow::WIDTH | ConfigWindow::HEIGHT) {
+            c.snap();
+        }
         if e.value_mask.contains(ConfigWindow::X) {
             c.x = e.x as i32 - c.left();
         }
@@ -3181,9 +3193,12 @@ impl Wm {
                 self.draw_desk_icon(t)?;
             }
         } else if e.atom == u32::from(AtomEnum::WM_NORMAL_HINTS) {
-            let was = self.clients[i].resizable();
-            self.clients[i].hints = self.read_hints(e.window);
-            if was != self.clients[i].resizable() {
+            let hints = self.read_hints(e.window);
+            let c = &mut self.clients[i];
+            let (was, size) = (c.resizable(), (c.w, c.h));
+            c.hints = hints;
+            c.snap();
+            if was != c.resizable() || size != (c.w, c.h) {
                 self.apply_geometry(e.window)?;
             }
         } else if e.atom == a._NET_WM_ICON {
